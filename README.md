@@ -85,7 +85,7 @@ Thanks to all contributors.
 
 | OS              | Windows   | Linux     | macOS     | Android   | iOS       |
 | --------------- | --------- | --------- | --------- | --------- | --------- |
-| Version         | ≥10 ✔     | ✔        | ≥10.11 ✔  | ≥5.0 ✔    | ≥12 ✔     |
+| Version         | ≥10 ✔     | ✔        | ≥10.11 ✔  | ≥5.0 ✔    | ≥15 ✔     |
 
 ## Motivations
 
@@ -150,7 +150,12 @@ It's recommended to use [AppImageLauncher](https://github.com/TheAssassin/AppIma
 
 Download the DMG from the [latest release](https://github.com/6c65726f79/Transmissionic/releases/latest) page.
 
-When you try to install it, you will get an error. After getting the error, go to `System Preferences > Security & Privacy` and click on `Open Anyway`.
+> **This fork** (`cometmcisaac/Transmissionic`) ships a native **arm64** build
+> (`Transmissionic-mac-arm64-v*.dmg`) for Apple Silicon instead of upstream's
+> Intel-only build, so it runs without Rosetta. It is unsigned like upstream:
+> when you try to install it, you will get an error. After getting the error,
+> go to `System Settings > Privacy & Security` and click on `Open Anyway`
+> (or run `xattr -dr com.apple.quarantine /Applications/Transmissionic.app`).
 
 ## iOS
 
@@ -294,7 +299,7 @@ In this case, the remote server IP is `192.168.1.1`, and the folder `/mnt/ssd` m
 
 ## Requirements
 
-You must have [Node.js](https://nodejs.org/) installed, then you can clone this repo and install dependencies by running this in the root folder of the project:
+You must have [Node.js](https://nodejs.org/) 20 LTS installed (see `.nvmrc`; the upstream Node 16 toolchain no longer builds on current Node/Xcode), then you can clone this repo and install dependencies by running this in the root folder of the project:
 
 ```
 npm install
@@ -346,7 +351,12 @@ npm run electron:build-linux
 npm run electron:build-mac
 ```
 
-The installer will be located in the `electron/dist` folder.
+The installer will be located in the `electron/dist` folder. The mac target
+is pinned to `arm64` in `electron/electron-builder.config.json`, producing
+`Transmissionic-mac-arm64-v<version>.dmg`/`.zip` (verify with
+`lipo -info dist/mac-arm64/Transmissionic.app/Contents/MacOS/Transmissionic`).
+Builds are unsigned; prefix with `CSC_IDENTITY_AUTO_DISCOVERY=false` to force
+an unsigned build on a machine that has signing certificates.
 
 ## Android
 

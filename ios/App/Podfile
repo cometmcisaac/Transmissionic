@@ -1,6 +1,6 @@
 require_relative '../../node_modules/@capacitor/ios/scripts/pods_helpers'
 
-platform :ios, '13.0'
+platform :ios, '15.0'
 use_frameworks!
 
 # workaround to avoid Xcode caching of Pods that requires
@@ -11,16 +11,16 @@ install! 'cocoapods', :disable_input_output_paths => true
 def capacitor_pods
   pod 'Capacitor', :path => '../../node_modules/@capacitor/ios'
   pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
-  pod 'ByteowlsCapacitorFilesharer', :path => '..\..\node_modules\@byteowls\capacitor-filesharer'
-  pod 'CapacitorApp', :path => '..\..\node_modules\@capacitor\app'
-  pod 'CapacitorClipboard', :path => '..\..\node_modules\@capacitor\clipboard'
-  pod 'CapacitorKeyboard', :path => '..\..\node_modules\@capacitor\keyboard'
-  pod 'CapacitorPreferences', :path => '..\..\node_modules\@capacitor\preferences'
-  pod 'CapacitorScreenReader', :path => '..\..\node_modules\@capacitor\screen-reader'
-  pod 'CapacitorSplashScreen', :path => '..\..\node_modules\@capacitor\splash-screen'
-  pod 'CapacitorStatusBar', :path => '..\..\node_modules\@capacitor\status-bar'
-  pod 'CapacitorToast', :path => '..\..\node_modules\@capacitor\toast'
-  pod 'CapacitorSecureStoragePlugin', :path => '..\..\node_modules\capacitor-secure-storage-plugin'
+  pod 'ByteowlsCapacitorFilesharer', :path => '../../node_modules/@byteowls/capacitor-filesharer'
+  pod 'CapacitorApp', :path => '../../node_modules/@capacitor/app'
+  pod 'CapacitorClipboard', :path => '../../node_modules/@capacitor/clipboard'
+  pod 'CapacitorKeyboard', :path => '../../node_modules/@capacitor/keyboard'
+  pod 'CapacitorPreferences', :path => '../../node_modules/@capacitor/preferences'
+  pod 'CapacitorScreenReader', :path => '../../node_modules/@capacitor/screen-reader'
+  pod 'CapacitorSplashScreen', :path => '../../node_modules/@capacitor/splash-screen'
+  pod 'CapacitorStatusBar', :path => '../../node_modules/@capacitor/status-bar'
+  pod 'CapacitorToast', :path => '../../node_modules/@capacitor/toast'
+  pod 'CapacitorSecureStoragePlugin', :path => '../../node_modules/capacitor-secure-storage-plugin'
   pod 'CordovaPlugins', :path => '../capacitor-cordova-ios-plugins'
 end
 
@@ -32,4 +32,26 @@ end
 
 post_install do |installer|
   assertDeploymentTarget(installer)
+  # Xcode 26+ (iOS 26 SDK) no longer supports deployment targets below
+  # 15.0; Capacitor 4 podspecs still declare 13.0, so floor them here.
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      deployment_target = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f
+      if deployment_target < 15.0
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      end
+    end
+  end
+  # cordova-plugin-advanced-http vendors an old AFNetworking that imports
+  # the private <netinet6/in6.h>; the iOS 26 SDK rejects that with
+  # "Use of private header from outside its module". The IPv6 definitions
+  # are already pulled in via <netinet/in.h> on current SDKs, so rewrite
+  # the import in the generated Cordova sources on every pod install
+  # (cap sync regenerates them from node_modules).
+  Dir[File.join(__dir__, '..', 'capacitor-cordova-ios-plugins', 'sources', 'CordovaPluginAdvancedHttp', '*.m')].each do |file|
+    content = File.read(file)
+    if content.include?('#import <netinet6/in6.h>')
+      File.write(file, content.gsub('#import <netinet6/in6.h>', '#import <netinet/in.h>'))
+    end
+  end
 end

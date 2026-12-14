@@ -17,7 +17,10 @@ import {
 
 let mainWindow: Electron.BrowserWindow;
 let request: Electron.ClientRequest;
-let openFiles: Array<string>;
+// Initialised eagerly: macOS delivers 'open-file' events before the
+// single-instance block below has assigned argv-derived files, and
+// pushing onto an undefined array would lose the file (or crash).
+let openFiles: Array<string> = [];
 let openMagnet: string;
 
 // Graceful handling of unhandled errors.
@@ -55,7 +58,7 @@ if (!gotTheLock) {
   app.quit()
 } else {
   if(process.argv.length>0){
-    openFiles = getTorrents(process.argv);
+    openFiles = openFiles.concat(getTorrents(process.argv));
     openMagnet = getMagnet(process.argv);
   }
 
@@ -91,14 +94,17 @@ if (!gotTheLock) {
 
 app.on('open-file', async (event, path) => {
   // Handle file opening on macOS
+  event.preventDefault();
+  if(!Array.isArray(openFiles)) openFiles = [];
   openFiles.push(path);
-  if(mainWindow) sendFilesOrMagnet();
+  if(mainWindow && !mainWindow.isDestroyed()) sendFilesOrMagnet();
 })
 
 app.on('open-url', async (event, url) => {
   // Handle magnet opening on macOS
+  event.preventDefault();
   openMagnet=url;
-  if(mainWindow) sendFilesOrMagnet();
+  if(mainWindow && !mainWindow.isDestroyed()) sendFilesOrMagnet();
 })
 
 app.on('web-contents-created', (createEvent, contents) => {
@@ -123,7 +129,15 @@ app.on('activate', activate);
 
 // Place all ipc or other electron api calls and custom functionality under this line
 async function sendFilesOrMagnet() {
-  if(!myCapacitorApp.getMainWindow().isDestroyed()){
+  const win = myCapacitorApp.getMainWindow() ?? mainWindow;
+  if(win && !win.isDestroyed()){
+    mainWindow = win;
+    // Bring the app to the foreground: files/magnets opened from Finder or
+    // a browser while Transmissionic is already running otherwise sit
+    // queued behind other windows on macOS (upstream #1310).
+    if(win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
     if(openFiles.length>0) mainWindow.webContents.isLoading() ? mainWindow.webContents.on('did-finish-load',sendFiles) : sendFiles();
     if(openMagnet!=null) mainWindow.webContents.send('magnet-open', openMagnet);
     openMagnet=null;
@@ -152,9 +166,12 @@ function debounce(func: Function, timeout=500){
 async function activate() {
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  if (myCapacitorApp.getMainWindow().isDestroyed()) {
+  if (!myCapacitorApp.getMainWindow() || myCapacitorApp.getMainWindow().isDestroyed()) {
     await myCapacitorApp.init();
     mainWindow = myCapacitorApp.getMainWindow();
+    // Flush anything queued by an 'open-file'/'open-url' event that
+    // arrived before the window existed (cold start from Finder).
+    sendFilesOrMagnet();
   }
 }
 
@@ -165,7 +182,12 @@ function getTorrents(args: Array<string>): Array<string> {
 function loadTorrents() {
   const result: Array<Buffer> = [];
   openFiles.forEach(file => {
-    result.push(fs.readFileSync(file))
+    try {
+      result.push(fs.readFileSync(file))
+    } catch (e) {
+      // Skip unreadable files instead of aborting the whole batch.
+      console.warn(`Could not read torrent file: ${file}`, e);
+    }
   });
   return result;
 }
@@ -310,9 +332,15 @@ function getMainMenu(): Electron.MenuItemConstructorOptions[] {
           accelerator: 'Alt+T',
           registerAccelerator: false,
           click(): void {
-            dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters:[{name:'Torrent',extensions:['torrent']}] }).then(result=> {
-              openFiles = result.filePaths;
-              sendFiles();
+            const dialogOptions: Electron.OpenDialogOptions = { properties: ['openFile', 'multiSelections'], filters:[{name:'Torrent',extensions:['torrent','bittorrent']}] };
+            const showDialog = mainWindow && !mainWindow.isDestroyed()
+              ? dialog.showOpenDialog(mainWindow, dialogOptions)
+              : dialog.showOpenDialog(dialogOptions);
+            showDialog.then(result=> {
+              if(!result.canceled && result.filePaths.length>0){
+                openFiles = result.filePaths;
+                sendFiles();
+              }
             });
           }
         },

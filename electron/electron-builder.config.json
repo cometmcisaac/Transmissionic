@@ -51,7 +51,11 @@
   },
   "mac": {
     "category": "public.app-category.developer-tools",
-    "target": [ "dmg", "zip" ],
+    "target": [
+      { "target": "dmg", "arch": [ "arm64" ] },
+      { "target": "zip", "arch": [ "arm64" ] }
+    ],
+    "artifactName": "Transmissionic-${os}-${arch}-v${version}.${ext}",
     "icon": "assets/appIcon.png"
   },
   "win": {

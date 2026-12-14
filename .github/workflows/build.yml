@@ -16,11 +16,11 @@ jobs:
       upload_url: ${{ steps.create_release.outputs.upload_url }} 
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Upgrade NPM
@@ -52,11 +52,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
@@ -92,11 +92,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
@@ -128,11 +128,11 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
@@ -159,16 +159,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-electron-mac:
-    name: Build Electron macOS
+    name: Build Electron macOS (arm64)
     needs: dependencies
-    runs-on: macos-latest
+    # macos-14 runners are arm64; electron-builder.config.json also pins
+    # the mac target to arm64 so the artifact is native on Apple Silicon
+    # (no Rosetta) regardless of runner.
+    runs-on: macos-14
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Install dependencies
@@ -193,6 +196,9 @@ jobs:
         run: npm run-script electron:publish-mac
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Fork builds are unsigned like upstream; don't pick up any
+          # stray signing identity on the runner.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
   build-android:
     name: Build Android
@@ -200,15 +206,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
       - name: Set up JDK 11
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '11'
@@ -266,7 +272,7 @@ jobs:
           asset_content_type: application/zip
 
       - name: Upload Release Bundle
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: Transmissionic-android-${{ needs.dependencies.outputs.version }}.aab
           path: ${{steps.sign_bundle.outputs.signedFile}}
@@ -275,19 +281,21 @@ jobs:
   build-ios:
     name: Build iOS
     needs: dependencies
-    runs-on: macos-latest
+    runs-on: macos-14
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
-          node-version: '16'
+          node-version: '20'
           cache: 'npm'
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      # Capacitor 4-era plugins build cleanly with the preinstalled
+      # Xcode 15.4 on macos-14; avoid downloading the latest Xcode,
+      # which drops support for the deployment targets these pods use.
+      - name: Select Xcode 15.4
+        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer || true
 
       - name: Install dependencies
         run: |
@@ -307,12 +315,12 @@ jobs:
           mv ~/Library/Developer/Xcode/DerivedData/App-*/Build/Products/Release-iphoneos/App.app Payload
           zip -r app.ipa Payload
 
+      - name: Rename IPA
+        run: mv ./ios/App/app.ipa ./ios/App/Transmissionic-ios-${{ needs.dependencies.outputs.version }}.ipa
+
       - name: Upload Release Asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: softprops/action-gh-release@v2
         with:
-          upload_url: ${{ needs.dependencies.outputs.upload_url }}
-          asset_path: ./ios/App/app.ipa
-          asset_name: Transmissionic-ios-${{ needs.dependencies.outputs.version }}.ipa
-          asset_content_type: application/zip
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ needs.dependencies.outputs.version }}
+          files: ./ios/App/Transmissionic-ios-${{ needs.dependencies.outputs.version }}.ipa

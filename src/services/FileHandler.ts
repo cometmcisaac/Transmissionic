@@ -56,11 +56,17 @@ export const FileHandler = {
       input.setAttribute("type", "file");
       input.setAttribute("id", "inputFile");
       input.setAttribute("multiple", "true");
-      input.setAttribute("accept", isPlatform("ios") ? ".torrent" : "application/x-bittorrent");
+      // Extension-based matching is required on macOS: Chromium greys out
+      // .torrent files when only a MIME type is given and the OS has no
+      // matching UTI/MIME association for application/x-bittorrent.
+      input.setAttribute("accept", ".torrent,.bittorrent,application/x-bittorrent");
       input.setAttribute("style", "display:none;");
       currentFile = document.body.appendChild(input);
       currentFile.addEventListener("change", (e) => this.handleFiles(e), false);
     }
+    // Reset the value so picking the same file again (e.g. after cancelling
+    // the add-dialog) still fires a "change" event.
+    currentFile.value = "";
     currentFile.click();
   },
   arrayBufferToBase64( buffer: ArrayBuffer ): string {
@@ -94,12 +100,16 @@ export const FileHandler = {
   async readFiles(files: FileList): Promise<void>{
     torrentFiles = [];
     for(const file of Array.from(files)){
-      if(file.name.endsWith(".torrent") || file.name.endsWith(".bittorrent") || file.type=="application/x-bittorrent"){
+      const name = file.name.toLowerCase();
+      if(name.endsWith(".torrent") || name.endsWith(".bittorrent") || file.type=="application/x-bittorrent"){
         torrentFiles.push(await this.readFile(file));
       }
     }
     if(torrentFiles.length>0){
       this.filesLoaded();
+    }
+    else if(files.length>0){
+      Utils.responseToast("Invalid torrent file");
     }
   },
   readFile(file: File): Promise<ArrayBuffer> {

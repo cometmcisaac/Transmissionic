@@ -1,6 +1,9 @@
 {
   "name": "transmissionic",
-  "version": "1.8.0",
+  "version": "1.8.1",
+  "engines": {
+    "node": ">=18 <23"
+  },
   "private": true,
   "scripts": {
     "serve": "vue-cli-service serve",
