@@ -7,6 +7,11 @@ on:
 
   workflow_dispatch:
 
+# Release creation/upload steps need write access; this fork's default
+# workflow token permissions are read-only.
+permissions:
+  contents: write
+
 jobs:
   dependencies:
     name: Create draft release and install dependencies
@@ -38,7 +43,7 @@ jobs:
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           name: v${{steps.version.outputs.prop}}
