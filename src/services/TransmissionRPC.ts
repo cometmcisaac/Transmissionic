@@ -185,17 +185,25 @@ class TRPC {
   }
 
   readToken(rep: Record<string,any>): string{
-    let token="";
-    if(rep.headers && typeof rep.headers['x-transmission-session-id'] !== "undefined"){
-      token = rep.headers['x-transmission-session-id'];
+    const headers = rep.headers;
+    if(!headers){
+      return "";
     }
-    else if(rep.headers && typeof rep.headers['X-Transmission-Session-Id'] !== "undefined"){
-      token = rep.headers['X-Transmission-Session-Id'];
+    // Browser fetch Headers: case-insensitive .get(). Note the header is only
+    // readable cross-origin if the server/proxy sends
+    // Access-Control-Expose-Headers: X-Transmission-Session-Id.
+    if(typeof headers.get=="function"){
+      const value = headers.get('x-transmission-session-id');
+      return value!=null ? value : "";
     }
-    else if(rep.headers && rep.headers.get && rep.headers.get('x-transmission-session-id')!=null){
-      token = rep.headers.get('x-transmission-session-id');
+    // Plain header objects (Electron net.request, CapacitorHttp): keys may
+    // arrive in any casing depending on the transport.
+    for(const key of Object.keys(headers)){
+      if(key.toLowerCase()=="x-transmission-session-id"){
+        return headers[key];
+      }
     }
-    return token;
+    return "";
   }
 
   async getTorrents(refresh=false) {
@@ -426,11 +434,17 @@ class TRPC {
         ret = response.data;
       }
       else if(response.status===409){
-        // Invalid token 
+        // Invalid token
         this.sessionToken=this.readToken(response);
-        if(retry){
+        if(retry && this.sessionToken){
           // Try with the new token
-          ret = this.rpcCall(method,args,false);
+          ret = await this.rpcCall(method,args,false,ignoreError);
+        }
+        else if(retry){
+          // A 409 without a readable session-id header almost always means
+          // a cross-origin WebUI whose proxy/server does not expose the
+          // X-Transmission-Session-Id response header to the browser.
+          throw Error("Invalid session token (missing X-Transmission-Session-Id header)");
         }
         else {
           throw Error("Invalid token");
@@ -547,20 +561,38 @@ class TRPC {
   }
 
   async browserRequest(requestUrl: string, options: any, datas: Record<string, any>) {
-    // HTTP request using fetch or CapacitorHttp
+    // HTTP request using fetch (WebUI / browser). Return a plain result
+    // object rather than mutating the fetch Response: setting expando
+    // properties on host objects is unreliable in Safari, and callers only
+    // ever read .status/.headers/.ok/.data off the result.
     let result: Record<string, any>={};
-    options.body = JSON.stringify(datas);
 
-    await this.timeout(this.options.timeout*1000, fetch(requestUrl,options))
-      .then((response) => {
-        result=response as Record<string, any>;
-      })
-      .catch((error) => {
-        result.errorMessage=(error=="TypeError: Failed to fetch") ? "Unable to reach host" : error;
-      });
+    try {
+      const response: any = await this.timeout(this.options.timeout*1000, fetch(requestUrl, {
+        method: options.method,
+        headers: options.headers,
+        body: JSON.stringify(datas),
+      }));
 
-    if(result.json && result.ok){
-      result.data = await result.json();
+      result = {
+        status: response.status,
+        ok: response.ok,
+        headers: response.headers,
+      };
+
+      // Error responses (409 token challenge, 401 auth) have HTML/text
+      // bodies: only parse JSON on success.
+      if(response.ok){
+        result.data = await response.json().catch(() => undefined);
+      }
+    }
+    catch(error: any) {
+      // Safari reports network failures as "TypeError: Load failed" where
+      // Chrome says "TypeError: Failed to fetch"; timeouts reject with a
+      // string and pass through unchanged.
+      result.errorMessage = (typeof error=="string") ? error
+        : (error instanceof TypeError) ? "Unable to reach host"
+        : error;
     }
 
     return result;

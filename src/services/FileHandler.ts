@@ -60,7 +60,10 @@ export const FileHandler = {
       // .torrent files when only a MIME type is given and the OS has no
       // matching UTI/MIME association for application/x-bittorrent.
       input.setAttribute("accept", ".torrent,.bittorrent,application/x-bittorrent");
-      input.setAttribute("style", "display:none;");
+      // Not display:none: Safari (macOS and iOS) refuses to open the picker
+      // when a display:none input is triggered via click(). Keep it in the
+      // DOM, rendered off-screen and transparent instead.
+      input.setAttribute("style", "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;");
       currentFile = document.body.appendChild(input);
       currentFile.addEventListener("change", (e) => this.handleFiles(e), false);
     }

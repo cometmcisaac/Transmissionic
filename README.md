@@ -140,6 +140,63 @@ macOS
 
 Don't forget to save your current `public_html` folder if you want to switch back.
 
+#### Docker (e.g. `haugene/transmission-openvpn`)
+
+The `haugene/transmission-openvpn` image already bundles Transmissionic
+(upstream v1.8.0) and serves it when `TRANSMISSION_WEB_UI=transmissionic`
+is set. To serve **this fork's fixed build** instead, unzip
+`Transmissionic-webui-[version].zip` (it contains a `web/` folder) and
+bind-mount that folder over the bundled copy:
+
+```yaml
+services:
+  transmission-openvpn:
+    environment:
+      - TRANSMISSION_WEB_UI=transmissionic
+    volumes:
+      - ./web:/opt/transmission-ui/transmissionic:ro
+```
+
+Then open `http://<host>:9091/transmission/web/` (note the trailing slash).
+Do not set `TRANSMISSION_WEB_HOME` yourself with this image — it sets it
+from `TRANSMISSION_WEB_UI`. A derived-image equivalent:
+
+```dockerfile
+FROM haugene/transmission-openvpn:latest
+COPY web/ /opt/transmission-ui/transmissionic/
+```
+
+With other images that honour `TRANSMISSION_WEB_HOME` (e.g. linuxserver),
+mount the folder anywhere and point the daemon at it:
+
+```yaml
+services:
+  transmission:
+    environment:
+      - TRANSMISSION_WEB_HOME=/webui
+    volumes:
+      - ./web:/webui:ro
+```
+
+Keep the WebUI **same-origin** with the daemon (served by Transmission
+itself on port 9091, as above). Hosting the zip on a separate static
+server/port and pointing it back at `:9091` does not work in a browser:
+the RPC `fetch` needs CORS preflight approval and read access to the
+`X-Transmission-Session-Id` response header, which the daemon does not
+grant cross-origin. If you cannot serve it from the daemon, put a reverse
+proxy in front that serves the static files and proxies `/transmission/`
+to the daemon on the same origin.
+
+Adding `.torrent` files works over plain HTTP on a LAN address in every
+browser including Safari (a pure-JS SHA-1 fallback is used when
+`crypto.subtle` is unavailable on insecure origins). The magnet protocol
+handler still requires a secure context (HTTPS or localhost). If you set
+RPC credentials on the container (`TRANSMISSION_RPC_USERNAME` /
+`TRANSMISSION_RPC_PASSWORD`), your browser will prompt for them when
+loading the UI; you can also store them in Transmissionic's server
+settings. Never expose port 9091 directly to the internet — use a VPN or
+an HTTPS reverse proxy with authentication.
+
 ## Linux
 
 Download the [AppImage](https://appimage.org/) from the [latest release](https://github.com/6c65726f79/Transmissionic/releases/latest) page.
